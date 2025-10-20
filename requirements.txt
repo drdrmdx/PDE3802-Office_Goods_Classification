@@ -1,0 +1,7 @@
+# TODO: need to precise versions later so that there are no clashes
+# opencv-python==4.12.0.88
+# pillow==10.4.0
+# easygui>=0.98.3
+opencv-python
+pillow
+easygui
