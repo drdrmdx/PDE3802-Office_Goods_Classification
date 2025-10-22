@@ -1,0 +1,108 @@
+{
+  "before": {
+    "book": {
+      "original": 1791,
+      "augmented": 0,
+      "total": 1791
+    },
+    "bottle": {
+      "original": 2000,
+      "augmented": 0,
+      "total": 2000
+    },
+    "chair": {
+      "original": 2000,
+      "augmented": 0,
+      "total": 2000
+    },
+    "keyboard": {
+      "original": 1201,
+      "augmented": 0,
+      "total": 1201
+    },
+    "mouse": {
+      "original": 431,
+      "augmented": 0,
+      "total": 431
+    },
+    "mug": {
+      "original": 530,
+      "augmented": 0,
+      "total": 530
+    },
+    "pen": {
+      "original": 536,
+      "augmented": 0,
+      "total": 536
+    },
+    "phone": {
+      "original": 1778,
+      "augmented": 0,
+      "total": 1778
+    },
+    "stapler": {
+      "original": 34,
+      "augmented": 0,
+      "total": 34
+    }
+  },
+  "after": {
+    "book": {
+      "original": 1791,
+      "augmented": 209,
+      "total": 2000
+    },
+    "bottle": {
+      "original": 2000,
+      "augmented": 0,
+      "total": 2000
+    },
+    "chair": {
+      "original": 2000,
+      "augmented": 0,
+      "total": 2000
+    },
+    "keyboard": {
+      "original": 1201,
+      "augmented": 799,
+      "total": 2000
+    },
+    "mouse": {
+      "original": 431,
+      "augmented": 1569,
+      "total": 2000
+    },
+    "mug": {
+      "original": 530,
+      "augmented": 1470,
+      "total": 2000
+    },
+    "pen": {
+      "original": 536,
+      "augmented": 1464,
+      "total": 2000
+    },
+    "phone": {
+      "original": 1778,
+      "augmented": 222,
+      "total": 2000
+    },
+    "stapler": {
+      "original": 34,
+      "augmented": 1966,
+      "total": 2000
+    }
+  },
+  "totals": {
+    "before": {
+      "original": 10301,
+      "augmented": 0,
+      "total": 10301
+    },
+    "after": {
+      "original": 10301,
+      "augmented": 7699,
+      "total": 18000
+    }
+  }
+}

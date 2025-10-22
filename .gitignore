@@ -208,6 +208,10 @@ cython_debug/
 .cursorignore
 .cursorindexingignore
 
+# Dataset
+dataset/raw/
+dataset/organized_dataset/
+
 # Marimo
 marimo/_static/
 marimo/_lsp/

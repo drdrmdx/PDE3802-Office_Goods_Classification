@@ -1,0 +1,22 @@
+# Office Object Dataset Project - Python Dependencies
+# Install with: pip install -r requirements.txt
+
+# Core data processing
+numpy>=2.1.0
+Pillow>=10.0.0
+
+# Open Images V7 downloader
+openimages
+
+# Progress bars and CLI
+tqdm>=4.66.1
+
+# Image augmentation (fast, optimized for computer vision)
+albumentations>=1.3.0
+
+# Computer vision library
+opencv-python>=4.8.0.76
+
+# Optional: for Jupyter notebook support (uncomment if needed)
+# jupyter==1.0.0
+# ipywidgets==8.0.0
