@@ -5,4 +5,5 @@
 opencv-python
 pillow
 easygui
-tensorflow>=2.12.0 # TODO: remove later
+tensorflow>=2.12.0 # TODO: remove later if not needed
+ipdb # TODO remove this

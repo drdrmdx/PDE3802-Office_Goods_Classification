@@ -14,6 +14,7 @@ class ImageInterface:
     def __init__(self, root):
         self.root = root
         self.base_color = "#f0f0f0"
+        self.fps = 10  # target frames per second for webcam
         # load a model, using MobileNetV2 for basic testing
         self.model = MobileNetV2(weights='imagenet')
         self.current_image = "" # placeholder for displayed image
@@ -79,8 +80,13 @@ class ImageInterface:
             bg="#2196F3", fg="white",
         )
         
-        live_cam_button = tk.Button(
+        self.live_cam_button = tk.Button(
             button_frame, text="Live Camera", command=self.live_camera_prediction,
+            bg="#F32F21", fg="white",
+        )
+        
+        stop_live_cam_button = tk.Button(
+            button_frame, text="Stop Camera", command=self.stop_camera,
             bg="#F32F21", fg="white",
         )
 
@@ -95,9 +101,10 @@ class ImageInterface:
         
         upload_btn.grid(row=0, column=0, padx=10, ipadx=10, ipady=5)
         capture_button.grid(row=0, column=1, padx=10, ipadx=10, ipady=5)
-        live_cam_button.grid(row=0, column=2, padx=10, ipadx=10, ipady=5)
-        predict_button.grid(row=0, column=3, padx=10, ipadx=10, ipady=5)
-        exit_button.grid(row=0, column=4, padx=10, ipadx=10, ipady=5)
+        self.live_cam_button.grid(row=0, column=2, padx=10, ipadx=10, ipady=5)
+        stop_live_cam_button.grid(row=0, column=3, padx=10, ipadx=10, ipady=5)
+        predict_button.grid(row=0, column=4, padx=10, ipadx=10, ipady=5)
+        exit_button.grid(row=0, column=5, padx=10, ipadx=10, ipady=5)
 
 
     def upload_image(self):
@@ -175,7 +182,6 @@ class ImageInterface:
 
     def predict_image_class(self):
         """Predict the class of the currently loaded image and update the UI."""
-
         # Make sure there's an image to predict
         if not self.current_image:
             # inform via terminal for logging and popup
@@ -196,7 +202,6 @@ class ImageInterface:
             x = preprocess_input(x)               # preprocessing for this model
             # run the model to get predictions
             preds = self.model.predict(x)
-            # import pdb; pdb.set_trace()
             # use only the best prediction, top=1
             decoded = decode_predictions(preds, top=1)[0][0]
             # decoded -> (id, label, probability)
@@ -204,18 +209,90 @@ class ImageInterface:
             # update UI and return the prediction
             print("Prediction:", prediction_label)
             self.current_image_prediction_label['text'] = prediction_label
-
             return prediction_label
-
+        
         except Exception as e:
             # Show a helpful error to the user and print for debugging
             messagebox.showerror("Error", f"Prediction failed:\n{e}")
             print("Error predicting image: ", e)
-
+            
 
     def live_camera_prediction(self):
         """function to predict class from webcam live"""
-        pass
+        # disable button to prevent multiple clicks
+        self.live_cam_button.config(text="Camera Running", state=tk.DISABLED, bg="#F32F21", fg="white",)
+        try:
+            # Initialize webcam (0 is default camera)
+            self.camera = cv2.VideoCapture(0)
+            # check if camera is available
+            if not self.camera.isOpened():
+                messagebox.showerror("Camera Error", "Cannot access camera.")
+                print("Error: Cannot access camera.")
+                return
+            
+            self.update_camera_frame()
+
+        except Exception as e:
+            # display error in popup window and terminal
+            messagebox.showerror("Error", f"Failed to capture image:\n{e}")
+            print("Error displaying image: ", e)
+
+    def update_camera_frame(self):
+        """Update the Tkinter image label with live camera feed."""
+        ret, frame = self.camera.read()
+        if not ret:
+            print("Error reading camera frame.")
+            self.stop_camera()
+            return
+
+        # predict before updating UI to save time
+        prediction_label = self.predict_frame(frame)
+        # Convert to RGB for Tkinter display
+        frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+        img = Image.fromarray(frame)
+        img.thumbnail((600, 450))
+        photo = ImageTk.PhotoImage(image=img)
+
+        # update Tkinter UI
+        self.image_label.configure(image=photo)
+        self.image_label.image = photo
+
+        # display prediction
+        self.current_image_prediction_label['text'] = prediction_label
+        print("Prediction:", prediction_label)
+
+        # update camera depending on fps chosen
+        delay = int(1000/self.fps) # calculate the number of ms per detection
+        self.root.after(delay, self.update_camera_frame)
+    
+    
+    def stop_camera(self):
+        """Stop webcam and release resources."""
+        # check is camera has been initialized
+        if hasattr(self, 'camera') and self.camera.isOpened():
+            self.camera.release()
+        
+        # remove image from UI
+        self.image_label.configure(image=None)
+        self.image_label.image = None
+        self.current_image_prediction_label['text'] = ""
+        print("Camera stopped.")
+        # re-enable button
+        self.live_cam_button.config(text="Live Camera", state=tk.ACTIVE, bg="#F32F21", fg="white",)
+
+    def predict_frame(self, frame: np.ndarray) -> str:
+        # Resize + preprocess frame for model
+        img = cv2.resize(frame, (224, 224))                 # shape: (224, 224, 3)
+        x = np.expand_dims(img.astype(np.float32), axis=0)  # shape: (1, 224, 224, 3)
+        x = preprocess_input(x)               # preprocessing for this model
+        # run the model to get predictions
+        preds = self.model.predict(x, verbose=0)
+        # use only the best prediction, top=1
+        decoded = decode_predictions(preds, top=1)[0][0]
+        # decoded -> (id, label, probability)
+        prediction_label = f"{decoded[1]} ({decoded[2]*100:.2f}%)"
+        # update UI and return the prediction
+        return prediction_label
         
 
 if __name__ == "__main__":
