@@ -43,6 +43,7 @@ class ImageInterface:
 
         # use this if dual monitors, it will appear on screen but not center
         self.root.geometry(f'{tk_width}x{tk_height}')
+        
         self.root.configure(bg=self.base_color)
 
         # title label
@@ -74,26 +75,44 @@ class ImageInterface:
         button_frame = tk.Frame(self.root, bg=self.base_color)
         button_frame.pack(pady=5, padx=5)
         # button for image upload from computer
-        self.upload_button = tk.Button(
-            button_frame, text="Upload Image", command=self.upload_image,
-            bg="#46C263", fg="white",
+        style = ttk.Style()
+        style.theme_use("clam")  # allows color customization on Windows
+        style.configure(
+            "Green.TButton",
+            background="#46C263", foreground="white",
+            font=("Arial", 12), padding=8, borderwidth=0,
         )
-        
-        self.predict_button = tk.Button(
-            button_frame, text="Predict Class", command=self.predict_image_class,
-            bg="#46C263", fg="white"
+        style.map(
+            "Green.TButton",
+            background=[("active", "#3AAA56"), ("disabled", "#5B9B6B")],
+            foreground=[("disabled", "#E0E0E0")],
         )
-        
-        self.live_cam_button = tk.Button(
-            button_frame, text="Live Camera", command=self.live_camera_prediction,
-            bg="#F32F21", fg="white",
+        style.configure(
+            "Red.TButton",
+            background="#F32F21", foreground="white",
+            font=("Arial", 12), padding=8, borderwidth=0,
         )
-        
-        stop_live_cam_button = tk.Button(
-            button_frame, text="Stop Camera", command=self.stop_camera,
-            bg="#F32F21", fg="white",
+        style.map(
+            "Red.TButton",
+            background=[("active", "#D12218"), ("disabled", "#F9A9A4")],
+            foreground=[("disabled", "#E0E0E0")],
         )
 
+        self.upload_button = ttk.Button(
+            button_frame, text="Upload Image", command=self.upload_image,
+            style="Green.TButton",
+        )
+        
+        self.predict_button = ttk.Button(
+            button_frame, text="Predict Class", command=self.predict_image_class,
+            style="Green.TButton",
+        )
+        
+        self.live_cam_button = ttk.Button(
+            button_frame, text="Live Camera", command=self.live_camera_prediction,
+            style="Red.TButton",
+        )
+        
         exit_button = ttk.Button(
             button_frame, text='Exit', command=lambda: root.quit(),
         )
@@ -101,8 +120,7 @@ class ImageInterface:
         self.upload_button.grid(row=0, column=0, padx=10, ipadx=10, ipady=5)
         self.predict_button.grid(row=0, column=1, padx=10, ipadx=10, ipady=5)
         self.live_cam_button.grid(row=0, column=2, padx=10, ipadx=10, ipady=5)
-        stop_live_cam_button.grid(row=0, column=3, padx=10, ipadx=10, ipady=5)
-        exit_button.grid(row=0, column=5, padx=10, ipadx=10, ipady=5)
+        exit_button.grid(row=0, column=3, padx=10, ipadx=10, ipady=5)
 
 
     def upload_image(self):
@@ -136,8 +154,9 @@ class ImageInterface:
             self.current_image = image_path
             self.current_image_present = real_image
             # additional info for debugging
-            print(f"Displayed image: {image_path}")
-            print(f"Size: {image.width}x{image.height}")
+            if real_image:
+                print(f"Displayed image: {image_path}")
+                print(f"Size: {image.width}x{image.height}")
         except Exception as e:
             messagebox.showerror("Error", f"Failed to display image:\n{e}")
             print("Error displaying image: ", e)
@@ -175,7 +194,7 @@ class ImageInterface:
     def live_camera_prediction(self):
         """function to predict class from webcam live"""
         # disable button to prevent multiple clicks
-        self.live_cam_button.config(text="Camera Running", state=tk.DISABLED, bg="#F32F21", fg="white",)
+        self.live_cam_button.config(text="Stop Camera", command=self.stop_camera)
         self.upload_button.config(state=tk.DISABLED)
         self.predict_button.config(state=tk.DISABLED)
         try:
@@ -235,7 +254,7 @@ class ImageInterface:
         self.active_prediction_label['text'] = ""
         print("Camera stopped.")
         # re-enable button
-        self.live_cam_button.config(text="Live Camera", state=tk.NORMAL)
+        self.live_cam_button.config(text="Live Camera", command=self.live_camera_prediction)
         self.upload_button.config(state=tk.NORMAL)
         self.predict_button.config(state=tk.NORMAL)
 
