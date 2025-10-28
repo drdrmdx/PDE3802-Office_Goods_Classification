@@ -63,6 +63,7 @@ from tqdm import tqdm
 # Configuration and Constants
 # ============================================================================
 
+# Define directory paths relative to script location
 ROOT_DIR = Path(__file__).resolve().parent
 RAW_DIR = ROOT_DIR / "raw"
 DOWNLOADS_DIR = RAW_DIR / "downloads"
@@ -72,6 +73,7 @@ AUGMENTED_DIR = RAW_DIR / "augmented"
 # the raw downloads folder. The first entry is treated as the canonical name
 # for reporting while the remaining aliases are evaluated when locating the
 # source directory on disk.
+# This handles cases where Open Images uses different directory names (e.g., "computer keyboard" vs "keyboard")
 CLASS_DIRECTORY_ALIASES: Dict[str, Tuple[str, ...]] = {
     "book": ("book",),
     "bottle": ("bottle",),
@@ -121,6 +123,7 @@ def gather_class_source_files(class_name: str, source_dir: Optional[Path] = None
         Sorted list of image file paths.
     """
     # Mode 1: Work with already-split dataset (RECOMMENDED)
+    # This mode prevents data leakage by augmenting only within a specific split
     if source_dir is not None:
         class_dir = source_dir / class_name
         files = find_image_files(class_dir)
@@ -133,17 +136,21 @@ def gather_class_source_files(class_name: str, source_dir: Optional[Path] = None
         return files
     
     # Mode 2: Legacy mode - work with raw downloads
+    # Fall back to checking raw downloads if no source_dir provided
     aliases = CLASS_DIRECTORY_ALIASES.get(class_name)
     if aliases is None:
         raise KeyError(f"Unknown class '{class_name}'. Update CLASS_DIRECTORY_ALIASES.")
 
     files: List[Path] = []
+    # Check each alias (possible directory name) for this class
     for alias in aliases:
         base_dir = DOWNLOADS_DIR / alias
+        # Try both direct folder and images subfolder (openimages may organize differently)
         candidates = (base_dir, base_dir / "images")
         for candidate in candidates:
             files.extend(find_image_files(candidate))
 
+    # Remove duplicates while maintaining sorted order
     unique_files = sorted({path for path in files})
     if not unique_files:
         logger.warning(
@@ -310,14 +317,17 @@ def select_augmentation_pipeline(class_name: str) -> A.Compose:
     Classes are grouped by their rarity and characteristics.
     """
     # Severely underrepresented: use aggressive augmentation
+    # Aggressive augmentation applies many strong transformations to maximize diversity
     if class_name == "stapler":
         return get_aggressive_augmentation()
 
     # Moderately underrepresented: use moderate augmentation
+    # Moderate augmentation balances diversity with realistic variations
     if class_name in ("mouse", "pen", "mug", "keyboard"):
         return get_moderate_augmentation()
 
     # Well-represented: use light augmentation for diversity
+    # Light augmentation adds subtle variations without risking unrealistic distortions
     # (book, bottle, chair, phone)
     return get_light_augmentation()
 
@@ -381,14 +391,17 @@ def is_valid_augmented_image(image: np.ndarray, min_size: int = 32) -> bool:
     Returns:
         True if image is valid, False otherwise.
     """
+    # Check if image is None or empty
     if image is None or image.size == 0:
         return False
 
+    # Check minimum size requirements
     height, width = image.shape[:2]
     if width < min_size or height < min_size:
         return False
 
-    # Check that image isn't completely black or white (corrupted)
+    # Check that image isn't completely black or white (indicates corruption or invalid augmentation)
+    # Mean below 5 suggests near-black image, mean above 250 suggests near-white image
     if np.mean(image) < 5 or np.mean(image) > 250:
         return False
 
@@ -462,10 +475,12 @@ def augment_class(
     output_dir.mkdir(parents=True, exist_ok=True)
 
     # Count existing augmented images (those with _aug_ in filename)
+    # This allows incremental augmentation if script is run multiple times
     existing_augmented = gather_class_augmented_files(class_name, output_dir if in_place else AUGMENTED_DIR)
     current_augmented = len(existing_augmented)
     current_total = original_count + current_augmented
 
+    # Check if we've already reached the target
     if current_total >= target_count:
         logger.info(
             "Class '%s' already satisfies target: %d original + %d augmented ≥ %d.",
@@ -481,7 +496,9 @@ def augment_class(
             )
         ]
 
+    # Calculate how many more images we need to generate
     needed_count = target_count - current_total
+    # Calculate how many augmented versions per source image (distribute evenly)
     augmentations_per_image = max(1, math.ceil(needed_count / original_count))
 
     logger.info(
@@ -501,24 +518,31 @@ def augment_class(
     filename_index = current_augmented
     messages: List[str] = []
 
+    # Process each source image to generate augmentations
     for image_file in tqdm(source_images, desc=f"Augmenting {class_name}"):
+        # Stop if we've reached the target count
         if total_augmented >= needed_count:
             break
 
+        # Load the original image
         original_image = load_image(image_file)
         if original_image is None:
             continue
 
+        # Generate augmented versions
         augmented_images = augment_single_image(
             original_image,
             augmenter,
             augmentations_per_image,
         )
 
+        # Trim excess augmentations if we're close to target
         if total_augmented + len(augmented_images) > needed_count:
             augmented_images = augmented_images[: needed_count - total_augmented]
 
+        # Save each augmented image
         for aug_image in augmented_images:
+            # Generate unique filename to avoid collisions
             filename, filename_index = reserve_augmented_filename(
                 class_name,
                 output_dir,
@@ -526,15 +550,18 @@ def augment_class(
             )
             output_path = output_dir / filename
 
+            # Validate augmented image quality before saving
             if not is_valid_augmented_image(aug_image, min_image_size):
                 logger.debug("Discarded low-quality augmentation for class '%s'.", class_name)
                 continue
 
+            # Save the augmented image and track count
             if save_image(aug_image, output_path):
                 total_augmented += 1
             else:
                 logger.warning("Failed to persist augmented image: %s", output_path)
 
+        # Early exit if target reached
         if total_augmented >= needed_count:
             break
 
@@ -834,30 +861,39 @@ def _augment_split_mode(
     """Recommended mode: Augment already-split dataset in-place."""
     split_dir = Path(split_dir)
     
+    # Validate that split directory exists
     if not split_dir.exists():
         raise FileNotFoundError(f"Split directory not found: {split_dir}")
     
+    # Get current distribution before augmentation
     before_counts = analyze_raw_distribution(include_augmented=True, split_dir=split_dir)
 
+    # Auto-determine target size if not specified
     if target_size is None and factor is None:
         target_size = determine_auto_target(before_counts)
         logger.info("Auto-selected target size based on current split totals: %d", target_size)
 
+    # Determine which classes to process
     if classes is None:
         classes_to_process = list(CLASS_DIRECTORY_ALIASES.keys())
     else:
+        # Validate requested classes
         invalid = [cls for cls in classes if cls not in CLASS_DIRECTORY_ALIASES]
         if invalid:
             raise ValueError(f"Unknown classes requested: {invalid}. Update CLASS_DIRECTORY_ALIASES if needed.")
         classes_to_process = classes
 
+    # Augment each class
     augmentation_results: Dict[str, Dict[str, int]] = {}
     for class_name in classes_to_process:
         # Get source images from the split directory (excluding already-augmented ones)
+        # This prevents augmenting the same images multiple times
         all_images = gather_class_source_files(class_name, source_dir=split_dir)
         source_images = [f for f in all_images if "_aug_" not in f.stem]
 
+        # Calculate effective target based on factor or target_size
         if factor is not None:
+            # Multiply current count by factor
             effective_target = max(len(source_images), 1) * factor
         else:
             if target_size is None or target_size <= 0:
@@ -868,6 +904,7 @@ def _augment_split_mode(
                 continue
             effective_target = target_size
 
+        # Perform augmentation in-place (saves alongside originals in split directory)
         original_count, new_augmented, messages = augment_class(
             class_name,
             source_images,
@@ -884,6 +921,7 @@ def _augment_split_mode(
             "augmented": new_augmented,
         }
 
+    # Analyze final distribution and generate reports
     after_counts = analyze_raw_distribution(include_augmented=True, split_dir=split_dir)
 
     print_distribution_report(before_counts, after_counts)
@@ -964,9 +1002,11 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     """Main entry point."""
+    # Parse command-line arguments
     args = parse_args()
 
     # Determine mode automatically if not specified
+    # Split mode is recommended as it prevents data leakage
     if args.mode is None:
         if args.split_dir:
             args.mode = "split"
@@ -975,14 +1015,15 @@ def main() -> None:
             args.mode = "raw"
             logger.info("Auto-detected mode: 'raw' (no --split-dir provided, using legacy mode)")
 
-    # Convert paths
+    # Convert string paths to Path objects
     split_dir_path = Path(args.split_dir) if args.split_dir else None
     output_root_path = Path(args.output_root) if args.output_root else AUGMENTED_DIR
 
-    # Default to analyze if no action specified
+    # Default to analyze if no action specified (safe operation, no changes made)
     if not args.analyze and not args.augment:
         args.analyze = True
 
+    # Action 1: Analyze dataset distribution
     if args.analyze:
         if args.mode == "split" and split_dir_path:
             logger.info(f"Analyzing split directory: {split_dir_path}")
@@ -991,6 +1032,7 @@ def main() -> None:
             logger.info("Analyzing raw dataset")
         analyze_and_report()
 
+    # Action 2: Perform augmentation
     if args.augment:
         augment_dataset(
             target_size=args.target_size,

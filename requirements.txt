@@ -1,9 +1,8 @@
-# TODO: need to precise versions later so that there are no clashes
-# opencv-python==4.12.0.88
-# pillow==10.4.0
-# easygui>=0.98.3
 opencv-python
 pillow
 easygui
-tensorflow>=2.12.0 # TODO: remove later if not needed
-ipdb # TODO remove this
+torch>=1.9.0
+torchvision>=0.10.0
+Pillow>=8.0.0
+opencv-python>=4.5.0
+numpy>=1.19.0
