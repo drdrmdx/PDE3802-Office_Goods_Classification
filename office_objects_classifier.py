@@ -112,6 +112,8 @@ class OfficeObjectsClassifier:
                 # get the confidence score
                 probability = probability.item()
                 # return prediction label to display in UI
+                if probability < 0.7:
+                    return "Unknown"
                 prediction_label = f"{class_name} ({probability*100:.2f}%)"
                 return prediction_label
         except Exception as e:
