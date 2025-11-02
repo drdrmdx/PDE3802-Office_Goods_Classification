@@ -1,6 +1,7 @@
-"""Augmentation module for balancing the office object dataset.
+"""
+Augmentation module for balancing the office object dataset.
 
-UPDATED WORKFLOW: This script now works on already-split datasets to prevent data leakage.
+This script now works on already-split datasets to prevent data leakage.
 
 IMPORTANT: Augment AFTER splitting (use arrange_dataset.py first):
 1. Split raw data into train/val/test using arrange_dataset.py
@@ -25,13 +26,12 @@ Mode 2: Legacy mode - augment raw data (OLD WORKFLOW):
     # Augment raw data before splitting
     python augment_dataset.py --augment --target-size 1500 --mode raw
 
-Usage examples::
-
+Usage examples:
     # 1) Analyze current split dataset
     python augment_dataset.py --analyze --split-dir organized_dataset/train
 
     # 2) Augment training set to target size
-    python augment_dataset.py --augment --split-dir organized_dataset/train --target-size 2000
+    python augment_dataset.py --augment --split-dir organized_dataset/train --target-size 200
 
     # 3) Augment specific classes only
     python augment_dataset.py --augment --split-dir organized_dataset/train --classes stapler mouse pen
@@ -43,16 +43,12 @@ Usage examples::
     python augment_dataset.py --augment --mode raw --target-size 1500
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import logging
 import math
 from collections import defaultdict
-from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Tuple
 
 import albumentations as A
 import cv2
@@ -74,7 +70,7 @@ AUGMENTED_DIR = RAW_DIR / "augmented"
 # for reporting while the remaining aliases are evaluated when locating the
 # source directory on disk.
 # This handles cases where Open Images uses different directory names (e.g., "computer keyboard" vs "keyboard")
-CLASS_DIRECTORY_ALIASES: Dict[str, Tuple[str, ...]] = {
+CLASS_DIRECTORY_ALIASES = {
     "book": ("book",),
     "bottle": ("bottle",),
     "chair": ("chair",),
@@ -88,13 +84,12 @@ CLASS_DIRECTORY_ALIASES: Dict[str, Tuple[str, ...]] = {
 
 # Image patterns we recognise when scanning directories. The raw Open Images
 # exports are overwhelmingly JPEGs, but we include PNG for completeness.
-IMAGE_PATTERNS: Tuple[str, ...] = ("*.jpg", "*.jpeg", "*.png")
+IMAGE_PATTERNS = ("*.jpg", "*.jpeg", "*.png")
 
+def find_image_files(directory):
+    """Return a sorted list of image files contained in directory.
 
-def find_image_files(directory: Path) -> List[Path]:
-    """Return a sorted list of image files contained in ``directory``.
-
-    The search is recursive and limited to ``IMAGE_PATTERNS`` to keep the scan
+    The search is recursive and limited to IMAGE_PATTERNS to keep the scan
     efficient while still catching the variations we expect from Open Images.
     The returned paths are fully resolved to avoid duplicate entries when the
     same file is accessible via multiple relative paths.
@@ -107,12 +102,14 @@ def find_image_files(directory: Path) -> List[Path]:
     for pattern in IMAGE_PATTERNS:
         files.extend(directory.rglob(pattern))
 
-    unique_files = {path.resolve() for path in files if path.is_file()}
-    return sorted(unique_files)
+    unique_files = set()
+    for path in files:
+        if path.is_file():
+            unique_files.add(path.resolve())
+    return sorted(list(unique_files))
 
-
-def gather_class_source_files(class_name: str, source_dir: Optional[Path] = None) -> List[Path]:
-    """Collect all raw image files for ``class_name`` from the downloads tree or split directory.
+def gather_class_source_files(class_name, source_dir=None):
+    """Collect all raw image files for class_name from the downloads tree or split directory.
     
     Args:
         class_name: The class identifier (e.g., 'stapler').
@@ -141,17 +138,17 @@ def gather_class_source_files(class_name: str, source_dir: Optional[Path] = None
     if aliases is None:
         raise KeyError(f"Unknown class '{class_name}'. Update CLASS_DIRECTORY_ALIASES.")
 
-    files: List[Path] = []
+    files = []
     # Check each alias (possible directory name) for this class
     for alias in aliases:
         base_dir = DOWNLOADS_DIR / alias
         # Try both direct folder and images subfolder (openimages may organize differently)
-        candidates = (base_dir, base_dir / "images")
+        candidates = [base_dir, base_dir / "images"]
         for candidate in candidates:
             files.extend(find_image_files(candidate))
 
     # Remove duplicates while maintaining sorted order
-    unique_files = sorted({path for path in files})
+    unique_files = sorted(set(path for path in files))
     if not unique_files:
         logger.warning(
             "No raw images located for class '%s'. Checked aliases: %s",
@@ -160,9 +157,8 @@ def gather_class_source_files(class_name: str, source_dir: Optional[Path] = None
         )
     return unique_files
 
-
-def gather_class_augmented_files(class_name: str, base_dir: Path = AUGMENTED_DIR) -> List[Path]:
-    """Return augmented images created so far for ``class_name`` within ``base_dir``.
+def gather_class_augmented_files(class_name, base_dir=AUGMENTED_DIR):
+    """Return augmented images created so far for class_name within base_dir.
     
     Args:
         class_name: The class identifier.
@@ -175,11 +171,13 @@ def gather_class_augmented_files(class_name: str, base_dir: Path = AUGMENTED_DIR
     # For split datasets, augmented images are stored alongside originals
     # We identify them by the _aug_ pattern in the filename
     all_files = find_image_files(base_dir / class_name)
-    aug_files = [f for f in all_files if "_aug_" in f.stem]
+    aug_files = []
+    for f in all_files:
+        if "_aug_" in f.stem:
+            aug_files.append(f)
     return aug_files
 
-
-def aggregate_dataset_counts(class_counts: Dict[str, Dict[str, int]]) -> Dict[str, int]:
+def aggregate_dataset_counts(class_counts):
     """Aggregate per-class counts into dataset-level totals."""
 
     totals = {"original": 0, "augmented": 0, "total": 0}
@@ -189,11 +187,10 @@ def aggregate_dataset_counts(class_counts: Dict[str, Dict[str, int]]) -> Dict[st
         totals["total"] += stats.get("total", stats.get("original", 0) + stats.get("augmented", 0))
     return totals
 
+def reserve_augmented_filename(class_name, output_dir, starting_index):
+    """Generate a unique augmented filename for class_name.
 
-def reserve_augmented_filename(class_name: str, output_dir: Path, starting_index: int) -> Tuple[str, int]:
-    """Generate a unique augmented filename for ``class_name``.
-
-    The function scans sequentially starting at ``starting_index`` to avoid
+    The function scans sequentially starting at starting_index to avoid
     collisions with pre-existing augmented images. It returns the filename and
     the next index to attempt for subsequent reservations.
     """
@@ -212,29 +209,11 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-
-@dataclass(frozen=True)
-class AugmentationConfig:
-    """Configuration for augmentation parameters."""
-
-    # Class-specific augmentation factors (multiplier for number of augmented images per source)
-    class_factors: Dict[str, int]
-
-    # Minimum image size to accept after augmentation (discard if smaller)
-    min_image_size: int = 32
-
-    # Whether to maintain aspect ratio during resizing
-    preserve_aspect_ratio: bool = True
-
-    # Random seed for reproducibility
-    random_seed: int = 42
-
-
 # ============================================================================
 # Augmentation Pipelines
 # ============================================================================
 
-def get_light_augmentation() -> A.Compose:
+def get_light_augmentation():
     """
     Conservative augmentation pipeline for office objects.
 
@@ -252,11 +231,10 @@ def get_light_augmentation() -> A.Compose:
             A.RandomBrightnessContrast(brightness_limit=0.15, contrast_limit=0.15, p=0.4),
             A.Sharpen(alpha=(0.2, 0.5), lightness=(0.5, 1.0), p=0.2),
         ],
-        bbox_params=None,  # We're working with cropped images, no bboxes
+        bbox_params=None, # We're working with cropped images, no bboxes
     )
 
-
-def get_moderate_augmentation() -> A.Compose:
+def get_moderate_augmentation():
     """
     Moderate augmentation pipeline for office objects.
 
@@ -280,8 +258,7 @@ def get_moderate_augmentation() -> A.Compose:
         ],
     )
 
-
-def get_aggressive_augmentation() -> A.Compose:
+def get_aggressive_augmentation():
     """
     Aggressive augmentation pipeline for severely underrepresented classes.
 
@@ -309,8 +286,7 @@ def get_aggressive_augmentation() -> A.Compose:
         ],
     )
 
-
-def select_augmentation_pipeline(class_name: str) -> A.Compose:
+def select_augmentation_pipeline(class_name):
     """
     Select appropriate augmentation pipeline based on class characteristics.
 
@@ -331,12 +307,11 @@ def select_augmentation_pipeline(class_name: str) -> A.Compose:
     # (book, bottle, chair, phone)
     return get_light_augmentation()
 
-
 # ============================================================================
 # Image Processing
 # ============================================================================
 
-def load_image(image_path: Path) -> Optional[np.ndarray]:
+def load_image(image_path):
     """
     Load image from disk using OpenCV.
 
@@ -356,8 +331,7 @@ def load_image(image_path: Path) -> Optional[np.ndarray]:
         logger.error(f"Error loading image {image_path}: {e}")
         return None
 
-
-def save_image(image: np.ndarray, output_path: Path) -> bool:
+def save_image(image, output_path):
     """
     Save image to disk using OpenCV.
 
@@ -379,8 +353,7 @@ def save_image(image: np.ndarray, output_path: Path) -> bool:
         logger.error(f"Error saving image to {output_path}: {e}")
         return False
 
-
-def is_valid_augmented_image(image: np.ndarray, min_size: int = 32) -> bool:
+def is_valid_augmented_image(image, min_size=32):
     """
     Validate that augmented image meets minimum quality standards.
 
@@ -407,16 +380,15 @@ def is_valid_augmented_image(image: np.ndarray, min_size: int = 32) -> bool:
 
     return True
 
-
 # ============================================================================
 # Augmentation Pipeline
 # ============================================================================
 
 def augment_single_image(
-    image: np.ndarray,
-    augmenter: A.Compose,
-    num_augmentations: int,
-) -> List[np.ndarray]:
+    image,
+    augmenter,
+    num_augmentations,
+):
     """
     Generate multiple augmented versions of a single image.
 
@@ -443,19 +415,18 @@ def augment_single_image(
 
     return augmented_images
 
-
 def augment_class(
-    class_name: str,
-    source_images: List[Path],
-    target_count: int,
-    output_dir: Path,
-    min_image_size: int = 32,
-    in_place: bool = False,
-) -> Tuple[int, int, List[str]]:
-    """Augment ``source_images`` for ``class_name`` until ``target_count`` is met.
+    class_name,
+    source_images,
+    target_count,
+    output_dir,
+    min_image_size=32,
+    in_place=False,
+):
+    """Augment source_images for class_name until target_count is met.
 
     Args:
-        class_name: Canonical class identifier (e.g., ``"stapler"``).
+        class_name: Canonical class identifier (e.g., "stapler").
         source_images: List of raw image paths to draw augmentation samples from.
         target_count: Desired total number of images for the class (original + augmented).
         output_dir: Destination directory for saved images.
@@ -464,7 +435,7 @@ def augment_class(
         in_place: If True, augments into the same directory as source (for split datasets).
 
     Returns:
-        Tuple of ``(original_count, newly_augmented_count, log_messages)``.
+        Tuple of (original_count, newly_augmented_count, log_messages).
     """
 
     original_count = len(source_images)
@@ -516,7 +487,7 @@ def augment_class(
 
     total_augmented = 0
     filename_index = current_augmented
-    messages: List[str] = []
+    messages = []
 
     # Process each source image to generate augmentations
     for image_file in tqdm(source_images, desc=f"Augmenting {class_name}"):
@@ -573,29 +544,28 @@ def augment_class(
 
     return original_count, total_augmented, messages
 
-
 # ============================================================================
 # Analysis and Reporting
 # ============================================================================
 
 def analyze_raw_distribution(
-    include_augmented: bool = True,
-    augmented_root: Path = AUGMENTED_DIR,
-    split_dir: Optional[Path] = None,
-) -> Dict[str, Dict[str, int]]:
+    include_augmented=True,
+    augmented_root=AUGMENTED_DIR,
+    split_dir=None,
+):
     """Compute counts of original vs. augmented images for each class.
 
     Args:
-        include_augmented: When ``True``, incorporate augmented files.
+        include_augmented: When True, incorporate augmented files.
         augmented_root: Root directory for augmented files (legacy mode).
         split_dir: If provided, analyzes a split directory (e.g., organized_dataset/train).
 
     Returns:
-        Mapping of class name to a dictionary containing ``original``, ``augmented`` and
-        ``total`` counts.
+        Mapping of class name to a dictionary containing original, augmented and
+        total counts.
     """
 
-    distribution: Dict[str, Dict[str, int]] = {}
+    distribution = {}
     for class_name in CLASS_DIRECTORY_ALIASES.keys():
         original_files = gather_class_source_files(class_name, source_dir=split_dir)
         
@@ -612,7 +582,10 @@ def analyze_raw_distribution(
         # For split datasets, original files already include augmented ones
         # We need to filter them out
         if split_dir:
-            original_only = [f for f in original_files if "_aug_" not in f.stem]
+            original_only = []
+            for f in original_files:
+                if "_aug_" not in f.stem:
+                    original_only.append(f)
             distribution[class_name] = {
                 "original": len(original_only),
                 "augmented": len(augmented_files),
@@ -627,11 +600,10 @@ def analyze_raw_distribution(
 
     return distribution
 
-
 def print_distribution_report(
-    before_counts: Dict[str, Dict[str, int]],
-    after_counts: Dict[str, Dict[str, int]],
-) -> None:
+    before_counts,
+    after_counts,
+):
     """Pretty-print distribution comparison before and after augmentation."""
 
     print("\n" + "=" * 92)
@@ -669,12 +641,11 @@ def print_distribution_report(
     )
     print("=" * 92 + "\n")
 
-
 def save_augmentation_report(
-    before_counts: Dict[str, Dict[str, int]],
-    after_counts: Dict[str, Dict[str, int]],
-    output_path: Path = ROOT_DIR / "augmentation_report.json",
-) -> None:
+    before_counts,
+    after_counts,
+    output_path=ROOT_DIR / "augmentation_report.json",
+):
     """Persist augmentation statistics to JSON for downstream tooling."""
 
     report = {
@@ -693,12 +664,11 @@ def save_augmentation_report(
     except Exception as e:
         logger.error("Failed to save augmentation report: %s", e)
 
-
 # ============================================================================
 # Main Pipeline
 # ============================================================================
 
-def analyze_and_report() -> None:
+def analyze_and_report():
     """Analyze current class distribution in raw downloads and augmented sets."""
 
     counts = analyze_raw_distribution(include_augmented=True, augmented_root=AUGMENTED_DIR)
@@ -737,30 +707,35 @@ def analyze_and_report() -> None:
     )
     print("=" * 92 + "\n")
 
-
-def determine_auto_target(counts: Dict[str, Dict[str, int]]) -> int:
+def determine_auto_target(counts):
     """Determine a target size based on the current distribution."""
 
     if not counts:
         return 0
 
-    totals = [stats.get("total", 0) for stats in counts.values()]
-    non_zero_totals = [value for value in totals if value > 0]
+    totals = []
+    for stats in counts.values():
+        totals.append(stats.get("total", 0))
+    
+    non_zero_totals = []
+    for value in totals:
+        if value > 0:
+            non_zero_totals.append(value)
+    
     if not non_zero_totals:
         return 0
 
     return max(non_zero_totals)
 
-
 def augment_dataset(
-    target_size: Optional[int] = None,
-    classes: Optional[List[str]] = None,
-    factor: Optional[int] = None,
-    splits: Optional[List[str]] = None,
-    output_root: Path = AUGMENTED_DIR,
-    split_dir: Optional[Path] = None,
-    mode: str = "split",
-) -> None:
+    target_size=None,
+    classes=None,
+    factor=None,
+    splits=None,
+    output_root=AUGMENTED_DIR,
+    split_dir=None,
+    mode="split",
+):
     """
     Augment underrepresented classes in the dataset.
 
@@ -791,13 +766,12 @@ def augment_dataset(
         logger.info("Working on split directory: %s", split_dir)
         _augment_split_mode(target_size, classes, factor, split_dir)
 
-
 def _augment_raw_mode(
-    target_size: Optional[int],
-    classes: Optional[List[str]],
-    factor: Optional[int],
-    output_root: Path,
-) -> None:
+    target_size,
+    classes,
+    factor,
+    output_root,
+):
     """Legacy mode: Augment raw data before splitting."""
     before_counts = analyze_raw_distribution(include_augmented=True, augmented_root=output_root, split_dir=None)
 
@@ -808,12 +782,15 @@ def _augment_raw_mode(
     if classes is None:
         classes_to_process = list(CLASS_DIRECTORY_ALIASES.keys())
     else:
-        invalid = [cls for cls in classes if cls not in CLASS_DIRECTORY_ALIASES]
+        invalid = []
+        for cls in classes:
+            if cls not in CLASS_DIRECTORY_ALIASES:
+                invalid.append(cls)
         if invalid:
             raise ValueError(f"Unknown classes requested: {invalid}. Update CLASS_DIRECTORY_ALIASES if needed.")
         classes_to_process = classes
 
-    augmentation_results: Dict[str, Dict[str, int]] = {}
+    augmentation_results = {}
     for class_name in classes_to_process:
         source_images = gather_class_source_files(class_name, source_dir=None)
 
@@ -851,13 +828,12 @@ def _augment_raw_mode(
 
     logger.info("Raw data augmentation complete.")
 
-
 def _augment_split_mode(
-    target_size: Optional[int],
-    classes: Optional[List[str]],
-    factor: Optional[int],
-    split_dir: Path,
-) -> None:
+    target_size,
+    classes,
+    factor,
+    split_dir,
+):
     """Recommended mode: Augment already-split dataset in-place."""
     split_dir = Path(split_dir)
     
@@ -878,18 +854,24 @@ def _augment_split_mode(
         classes_to_process = list(CLASS_DIRECTORY_ALIASES.keys())
     else:
         # Validate requested classes
-        invalid = [cls for cls in classes if cls not in CLASS_DIRECTORY_ALIASES]
+        invalid = []
+        for cls in classes:
+            if cls not in CLASS_DIRECTORY_ALIASES:
+                invalid.append(cls)
         if invalid:
             raise ValueError(f"Unknown classes requested: {invalid}. Update CLASS_DIRECTORY_ALIASES if needed.")
         classes_to_process = classes
 
     # Augment each class
-    augmentation_results: Dict[str, Dict[str, int]] = {}
+    augmentation_results = {}
     for class_name in classes_to_process:
         # Get source images from the split directory (excluding already-augmented ones)
         # This prevents augmenting the same images multiple times
         all_images = gather_class_source_files(class_name, source_dir=split_dir)
-        source_images = [f for f in all_images if "_aug_" not in f.stem]
+        source_images = []
+        for f in all_images:
+            if "_aug_" not in f.stem:
+                source_images.append(f)
 
         # Calculate effective target based on factor or target_size
         if factor is not None:
@@ -931,12 +913,11 @@ def _augment_split_mode(
 
     logger.info("Split dataset augmentation complete.")
 
-
 # ============================================================================
 # Command-Line Interface
 # ============================================================================
 
-def parse_args() -> argparse.Namespace:
+def parse_args():
     """Parse command-line arguments."""
     parser = argparse.ArgumentParser(
         description="Augment underrepresented classes in split or raw datasets."
@@ -999,8 +980,7 @@ def parse_args() -> argparse.Namespace:
 
     return parser.parse_args()
 
-
-def main() -> None:
+def main():
     """Main entry point."""
     # Parse command-line arguments
     args = parse_args()
@@ -1044,8 +1024,7 @@ def main() -> None:
             mode=args.mode,
         )
 
-
-def analyze_and_report_split(split_dir: Path) -> None:
+def analyze_and_report_split(split_dir):
     """Analyze and report distribution for a split directory."""
     counts = analyze_raw_distribution(include_augmented=True, split_dir=split_dir)
     totals = aggregate_dataset_counts(counts)
@@ -1082,7 +1061,6 @@ def analyze_and_report_split(split_dir: Path) -> None:
         f"{100.0 if totals['total'] else 0.0:>9.1f}%"
     )
     print("=" * 92 + "\n")
-
 
 if __name__ == "__main__":
     main()
