@@ -20,7 +20,7 @@ class ClassificationUI:
         self.root = root
         self.title = "Office Goods Classifier"
         self.base_color = "#f0f0f0"
-        self.fps = 10  # target frames per second for webcam
+        self.fps = 8  # target frames per second for webcam
         
         # import classifier class
         self.classifier = OfficeObjectsClassifier()
@@ -197,7 +197,6 @@ class ClassificationUI:
         """
         if self.is_camera_active:
             print("Stopping camera...")
-            import ipdb; ipdb.set_trace()
             self.stop_camera()
         else:
             print("Starting camera...")
@@ -305,7 +304,8 @@ class ClassificationUI:
     def close(self):
         """Shutdown applicationg cleanly"""
         try:
-            self.stop_camera()
+            if self.is_camera_active:
+                self.stop_camera()
         finally:
             self.root.quit()
             self.root.destroy()

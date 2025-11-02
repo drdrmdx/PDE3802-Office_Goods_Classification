@@ -2,7 +2,7 @@
 
 ## Description
 
-This project provides a graphical user interface (GUI) for classifying office goods using a pre-trained machine learning model. Users can upload images of office supplies, and the application will predict the category of the item.
+This project provides a graphical user interface (GUI) for classifying office goods using a pre-trained machine learning model. Users can upload images of office supplies, and the application will predict the category of the item among 9 classes 'book', 'bottle', 'chair', 'keyboard', 'mouse', 'mug', 'pen', 'phone', 'stapler'
 
 Live prediction can be performed using a webcam feed.
 
@@ -14,7 +14,7 @@ Live prediction can be performed using a webcam feed.
 git clone 
 ```
 
-`2. Navigate to the project directory:
+2. Navigate to the project directory:
 
 ```bash
 cd PDE3802-Office_Goods_Classification
@@ -26,15 +26,9 @@ cd PDE3802-Office_Goods_Classification
 pip install -r requirements.txt
 ```
 
-*Optional*
-
-To improve UI, add an image named `blank_canvas.png` in an `image` folder within the project directory:
-
-```
-image/blank_canvas.png
-```
-
 ## Usage
+
+Ensure you have a webcam connected to your computer and permission to access it. Then,
 
 run the following command to start the classification GUI:
 
@@ -42,3 +36,9 @@ run the following command to start the classification GUI:
 python classification_ui.py
 ```
 
+Note:
+
+- To predict an image, click the "Upload Image" button and select an image file from your computer. Then click on "Predict Class" to see the classification result.
+- To use the webcam for live prediction, click the "Live Camera" button. The application will access your webcam and display the live feed with predictions.
+- In case the webcam does not open, ensure that your system has a functional webcam, and that no other application is using it. You may also need to check your system's privacy settings to allow the application to access the webcam.
+- To stop the live camera feed, click the "Stop Camera" button.

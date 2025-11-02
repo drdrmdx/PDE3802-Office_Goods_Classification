@@ -5,6 +5,9 @@
 *.gif
 *.svg
 
+# add background image
+!images/blank_canvas.png
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
