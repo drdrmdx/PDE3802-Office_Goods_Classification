@@ -1,0 +1,52 @@
+{
+  "output_directory": "C:\\Users\\mayuresh.soowamber\\Documents\\Projects\\Robotics\\dataset\\organized_dataset",
+  "split_ratios": {
+    "train": 0.8,
+    "val": 0.1,
+    "test": 0.1
+  },
+  "sources": [
+    "downloads",
+    "augmented"
+  ],
+  "counts": {
+    "train": {
+      "book": 1432,
+      "bottle": 1600,
+      "chair": 1600,
+      "keyboard": 960,
+      "mouse": 344,
+      "mug": 424,
+      "pen": 428,
+      "phone": 1422,
+      "stapler": 27
+    },
+    "val": {
+      "book": 179,
+      "bottle": 200,
+      "chair": 200,
+      "keyboard": 120,
+      "mouse": 43,
+      "mug": 53,
+      "pen": 53,
+      "phone": 177,
+      "stapler": 3
+    },
+    "test": {
+      "book": 180,
+      "bottle": 200,
+      "chair": 200,
+      "keyboard": 121,
+      "mouse": 44,
+      "mug": 53,
+      "pen": 55,
+      "phone": 179,
+      "stapler": 4
+    }
+  },
+  "totals": {
+    "train": 8237,
+    "val": 1028,
+    "test": 1036
+  }
+}

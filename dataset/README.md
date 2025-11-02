@@ -529,7 +529,7 @@ python augment_dataset.py --analyze --split-dir organized_dataset/test
 # ============================================================================
 # READY FOR TRAINING!
 # ============================================================================
-# Your dataset is now ready for ConvNeXt training:
+# Your dataset is now ready for image classification model training:
 # - Total per class: ~2000 images (1600 train + 200 val + 200 test)
 # - Training set: All classes augmented as needed
 # - Val/Test sets: Large classes pure, tiny classes augmented

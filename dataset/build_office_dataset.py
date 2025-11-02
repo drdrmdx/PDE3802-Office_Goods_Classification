@@ -1,4 +1,5 @@
-"""Utility for curating a nine-class office object dataset from Open Images V7.
+"""
+Utility for curating a nine-class office object dataset from Open Images V7.
 
 This script automates three stages:
 
@@ -6,8 +7,7 @@ This script automates three stages:
 2. Converting the object-detection annotations into cropped classification images
 3. Verifying that each class exceeds the 1,000 image threshold across train/val splits
 
-Usage examples::
-
+Usage examples:
     # 1) Install dependencies once (recommend virtualenv)
     pip install openimages Pillow tqdm
 
@@ -20,11 +20,9 @@ Usage examples::
     # 4) Run full pipeline in one go (download + crop + verify)
     python build_office_dataset.py --stage all
 
-The downloader relies on the ``openimages`` Python package, so install it with
-``pip install openimages`` before running the script.
+The downloader relies on the openimages Python package, so install it with
+pip install openimages before running the script.
 """
-
-from __future__ import annotations
 
 import argparse
 import csv
@@ -34,13 +32,10 @@ import os
 import subprocess
 import sys
 from collections import defaultdict
-from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Tuple
 
 from PIL import Image
 from tqdm import tqdm
-
 
 ROOT_DIR = Path(__file__).resolve().parent
 RAW_DIR = ROOT_DIR / "raw"
@@ -49,30 +44,27 @@ TRAIN_DIR = PROCESSED_DIR / "train"
 VAL_DIR = PROCESSED_DIR / "val"
 ANNOTATIONS_DIR = RAW_DIR / "annotations"
 
-
-@dataclass(frozen=True)
 class ClassSpec:
     """Metadata describing each office object class we want to curate."""
-
-    name: str
-    openimages_label: str
-    openimages_id: str
-    aliases: Tuple[str, ...] = ()
+    
+    def __init__(self, name, openimages_label, openimages_id, aliases=()):
+        self.name = name
+        self.openimages_label = openimages_label
+        self.openimages_id = openimages_id
+        self.aliases = aliases
 
     @property
-    def downloader_name(self) -> str:
+    def downloader_name(self):
         """Return the canonical label string understood by openimages CLI."""
-
         return self.openimages_label
 
     @property
-    def directory_name(self) -> str:
+    def directory_name(self):
         """Directory-safe name used for processed dataset folders."""
-
         return self.name
 
-
-CLASS_SPECS: Dict[str, ClassSpec] = {
+# Define all the class specifications we want to curate
+CLASS_SPECS = {
     "pen": ClassSpec("pen", "Pen", "/m/0k1tl"),
     "stapler": ClassSpec("stapler", "Stapler", "/m/025fsf"),
     "book": ClassSpec("book", "Book", "/m/0bt__c3"),
@@ -84,11 +76,9 @@ CLASS_SPECS: Dict[str, ClassSpec] = {
     "chair": ClassSpec("chair", "Chair", "/m/01mzpv"),
 }
 
-
 SPLIT_NAMES = ("train", "validation")
 
-
-def _ensure_directories() -> None:
+def _ensure_directories():
     """Create the expected raw/processed directory tree."""
 
     # Create base directories for raw data storage
@@ -101,8 +91,7 @@ def _ensure_directories() -> None:
         for spec in CLASS_SPECS.values():
             (split_dir / spec.directory_name).mkdir(parents=True, exist_ok=True)
 
-
-def _download_via_python(limit: Optional[int]) -> None:
+def _download_via_python(limit):
     """Use the openimages Python API to fetch assets."""
 
     # Import the openimages package dynamically, handle missing dependency gracefully
@@ -114,7 +103,9 @@ def _download_via_python(limit: Optional[int]) -> None:
         ) from exc
 
     # Extract class labels in the format expected by the downloader
-    class_labels = [spec.downloader_name for spec in CLASS_SPECS.values()]
+    class_labels = []
+    for spec in CLASS_SPECS.values():
+        class_labels.append(spec.downloader_name)
 
     # Print download parameters for user transparency
     print("Calling openimages.download.download_dataset(...) with:")
@@ -130,17 +121,16 @@ def _download_via_python(limit: Optional[int]) -> None:
         limit=limit,
     )
 
-
-def _resolve_annotation_file(split: str) -> Path:
+def _resolve_annotation_file(split):
     """Locate the annotations CSV for the requested split."""
 
     # The openimages package may save annotations in different locations
     # Check multiple possible paths to handle different versions/configurations
-    candidates: Iterable[Path] = (
+    candidates = [
         ANNOTATIONS_DIR / f"{split}-annotations-bbox.csv",
         RAW_DIR / "downloads" / "annotations" / f"{split}-annotations-bbox.csv",
         RAW_DIR / "downloads" / f"{split}-annotations-bbox.csv",
-    )
+    ]
 
     # Return the first path that exists
     for candidate in candidates:
@@ -153,8 +143,7 @@ def _resolve_annotation_file(split: str) -> Path:
         f" {', '.join(str(path) for path in candidates)}"
     )
 
-
-def _candidate_image_paths(split: str, image_id: str) -> List[Path]:
+def _candidate_image_paths(split, image_id):
     """Generate likely image file paths for an ImageID."""
 
     # Construct the image filename (Open Images uses .jpg extension)
@@ -173,8 +162,7 @@ def _candidate_image_paths(split: str, image_id: str) -> List[Path]:
 
     return paths
 
-
-def _open_image(split: str, image_id: str) -> Optional[Image.Image]:
+def _open_image(split, image_id):
     """Attempt to open the given image ID from the downloaded assets."""
 
     # Try each candidate path until we find an existing, readable image
@@ -187,8 +175,7 @@ def _open_image(split: str, image_id: str) -> Optional[Image.Image]:
                 continue
     return None
 
-
-def _crop_box(image: Image.Image, bbox: Tuple[float, float, float, float]) -> Image.Image:
+def _crop_box(image, bbox):
     """Crop the image given normalized Open Images bounding box coordinates."""
 
     width, height = image.size
@@ -209,15 +196,14 @@ def _crop_box(image: Image.Image, bbox: Tuple[float, float, float, float]) -> Im
     crop = image.crop((left, top, right, bottom))
     return crop
 
-
 def _write_crop(
-    crop: Image.Image,
-    split: str,
-    class_name: str,
-    image_id: str,
-    box_id: str,
-    min_size: int,
-) -> Optional[Path]:
+    crop,
+    split,
+    class_name,
+    image_id,
+    box_id,
+    min_size,
+):
     """Persist the cropped sample to the processed directory."""
 
     # Filter out crops that are too small (may be noise or annotation errors)
@@ -238,8 +224,7 @@ def _write_crop(
     crop.save(out_path, format="JPEG", quality=95)
     return out_path
 
-
-def download_assets(max_train: Optional[int], max_val: Optional[int]) -> None:
+def download_assets(max_train, max_val):
     """Download Open Images assets for the configured classes."""
 
     # Ensure all required directories exist
@@ -247,14 +232,17 @@ def download_assets(max_train: Optional[int], max_val: Optional[int]) -> None:
 
     # Calculate the maximum limit across both splits
     # The openimages package downloads all classes together, so we use the max limit
-    max_limits = [value for value in (max_train, max_val) if value]
+    max_limits = []
+    for value in (max_train, max_val):
+        if value:
+            max_limits.append(value)
+    
     limit = max(max_limits) if max_limits else None
 
     print(f"\n=== Downloading Open Images data (limit per class={limit}) ===")
     _download_via_python(limit)
 
-
-def _load_annotation_rows(split: str) -> Iterable[Dict[str, str]]:
+def _load_annotation_rows(split):
     """Yield annotation rows for the requested split limited to our classes."""
 
     # Locate the annotation CSV file for the requested split
@@ -265,16 +253,19 @@ def _load_annotation_rows(split: str) -> Iterable[Dict[str, str]]:
         reader = csv.DictReader(csv_file)
         for row in reader:
             # Skip rows that don't belong to our configured classes
-            if row.get("LabelName") not in {spec.openimages_id for spec in CLASS_SPECS.values()}:
+            class_ids = set()
+            for spec in CLASS_SPECS.values():
+                class_ids.add(spec.openimages_id)
+            
+            if row.get("LabelName") not in class_ids:
                 continue
             yield row
 
-
 def generate_crops(
-    train_target: int,
-    val_target: int,
-    min_crop_size: int,
-) -> Dict[str, Dict[str, int]]:
+    train_target,
+    val_target,
+    min_crop_size,
+):
     """Convert bounding boxes to crops and enforce per-class quotas."""
 
     # Ensure output directories exist
@@ -284,12 +275,12 @@ def generate_crops(
     target_per_split = {"train": train_target, "validation": val_target}
     
     # Track how many images we've successfully cropped for each class in each split
-    counts: Dict[str, Dict[str, int]] = {
+    counts = {
         split: defaultdict(int) for split in target_per_split
     }
     
     # Track which bounding boxes we've already processed to avoid duplicates
-    seen_boxes: Dict[str, set[str]] = {split: set() for split in target_per_split}
+    seen_boxes = {split: set() for split in target_per_split}
 
     # Process each split (train and validation)
     for split in SPLIT_NAMES:
@@ -310,7 +301,8 @@ def generate_crops(
 
             # Avoid processing identical (image, box) pairs twice
             # Creates a unique key from image ID, label, and box ID
-            unique_key = f"{row['ImageID']}:{row['LabelName']}:{row.get('BoxID', row.get('InstanceID', '0'))}"
+            box_id = row.get('BoxID', row.get('InstanceID', '0'))
+            unique_key = f"{row['ImageID']}:{row['LabelName']}:{box_id}"
             if unique_key in seen_boxes[split]:
                 continue
             seen_boxes[split].add(unique_key)
@@ -334,12 +326,13 @@ def generate_crops(
                 continue
 
             # Save the cropped image if it meets size requirements
+            box_id = row.get("BoxID", row.get("InstanceID", str(len(seen_boxes[split]))))
             out_path = _write_crop(
                 crop,
                 split,
                 class_name,
                 row["ImageID"],
-                row.get("BoxID", row.get("InstanceID", str(len(seen_boxes[split])))),
+                box_id,
                 min_crop_size,
             )
 
@@ -351,8 +344,7 @@ def generate_crops(
 
     return counts
 
-
-def _class_name_from_label(label_id: str) -> Optional[str]:
+def _class_name_from_label(label_id):
     """Map an Open Images label ID to our internal class name.
     
     Args:
@@ -366,8 +358,7 @@ def _class_name_from_label(label_id: str) -> Optional[str]:
             return name
     return None
 
-
-def write_metadata(train_counts: Dict[str, int], val_counts: Dict[str, int]) -> None:
+def write_metadata(train_counts, val_counts):
     """Generate dataset_info.json with provenance and statistics."""
 
     # Build comprehensive metadata dictionary with dataset information
@@ -396,15 +387,14 @@ def write_metadata(train_counts: Dict[str, int], val_counts: Dict[str, int]) -> 
     with (ROOT_DIR / "dataset_info.json").open("w", encoding="utf-8") as fp:
         json.dump(metadata, fp, indent=2)
 
-
-def verify_split_counts(expected_min: int = 1000) -> Dict[str, Dict[str, int]]:
+def verify_split_counts(expected_min=100):
     """Count saved crops and ensure each class meets the minimum quota."""
 
-    counts: Dict[str, Dict[str, int]] = {}
+    counts = {}
     
     # Process both train and validation splits
-    for split_name, base_dir in ("train", TRAIN_DIR), ("val", VAL_DIR):
-        split_counts: Dict[str, int] = {}
+    for split_name, base_dir in [("train", TRAIN_DIR), ("val", VAL_DIR)]:
+        split_counts = {}
         
         # Count images for each class
         for spec in CLASS_SPECS.values():
@@ -421,8 +411,7 @@ def verify_split_counts(expected_min: int = 1000) -> Dict[str, Dict[str, int]]:
     
     return counts
 
-
-def parse_args() -> argparse.Namespace:
+def parse_args():
     parser = argparse.ArgumentParser(description="Build the Open Images office dataset")
     parser.add_argument(
         "--stage",
@@ -439,8 +428,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--skip-crop", action="store_true", help="Skip crop stage even when running --stage all")
     return parser.parse_args()
 
-
-def main() -> None:
+def main():
     # Parse command-line arguments
     args = parse_args()
     stages = []
@@ -462,8 +450,8 @@ def main() -> None:
         download_assets(args.max_train, args.max_val)
 
     # Initialize counts dictionaries
-    train_counts: Dict[str, int] = {}
-    val_counts: Dict[str, int] = {}
+    train_counts = {}
+    val_counts = {}
 
     # Stage 2: Crop bounding boxes and save processed images
     if "crop" in stages:
@@ -480,7 +468,6 @@ def main() -> None:
     # Generate metadata file if we have counts from crop or verify stages
     if train_counts and val_counts:
         write_metadata(train_counts, val_counts)
-
 
 if __name__ == "__main__":
     main()

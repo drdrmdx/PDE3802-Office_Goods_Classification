@@ -1,14 +1,11 @@
-"""Script to split raw dataset into train/val/test splits for ConvNeXt training.
+"""
+Script to split raw dataset into train/val/test splits for image classification model training.
 
-IMPORTANT: This script follows best practices to prevent data leakage:
-1. Splits ONLY raw/downloads data into train/val/test
+This script organizes images into train/val/test splits to prevent data leakage.
+It follows best practices by:
+1. Splitting ONLY raw/downloads data into train/val/test
 2. Augmentation should be done AFTER splitting (use augment_dataset.py on the splits)
-3. Keeps validation and test sets pure (no augmented data)
-
-This workflow ensures:
-- No data leakage between train/val/test
-- Validation and test sets represent real-world data
-- Augmentation only enhances training data
+3. Keeping validation and test sets pure (no augmented data)
 
 The output directory structure will be:
     organized_dataset/
@@ -25,16 +22,14 @@ The output directory structure will be:
         ├── bottle/
         └── ... (9 classes)
 
-Recommended Workflow::
-
+Recommended Workflow:
     # Step 1: Split raw data into train/val/test (this script)
     python arrange_dataset.py --arrange
 
     # Step 2: Augment ONLY the training set (augment_dataset.py)
-    python augment_dataset.py --augment --split-dir organized_dataset/train --target-size 2000
+    python augment_dataset.py --augment --split-dir organized_dataset/train --target-size 200
 
-Usage examples::
-
+Usage examples:
     # 1) Analyze current raw dataset distribution (no changes made)
     python arrange_dataset.py --analyze
 
@@ -51,16 +46,12 @@ Usage examples::
     python arrange_dataset.py --arrange --output-dir my_training_data
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import logging
 import shutil
 from collections import defaultdict
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
-
 import numpy as np
 from tqdm import tqdm
 
@@ -77,7 +68,7 @@ AUGMENTED_DIR = RAW_DIR / "augmented"
 # Class directory mapping (canonical name -> possible directory names in downloads)
 # This handles cases where Open Images uses different directory names than our internal names
 # Some classes have aliases (e.g., "keyboard" vs "computer keyboard") to match actual folder names
-CLASS_DIRECTORY_ALIASES: Dict[str, Tuple[str, ...]] = {
+CLASS_DIRECTORY_ALIASES = {
     "book": ("book",),
     "bottle": ("bottle",),
     "chair": ("chair",),
@@ -90,7 +81,7 @@ CLASS_DIRECTORY_ALIASES: Dict[str, Tuple[str, ...]] = {
 }
 
 # Image file patterns to recognize - supports common image formats
-IMAGE_PATTERNS: Tuple[str, ...] = ("*.jpg", "*.jpeg", "*.png")
+IMAGE_PATTERNS = ("*.jpg", "*.jpeg", "*.png")
 
 # Set up logging
 logging.basicConfig(
@@ -99,15 +90,15 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-
 # ============================================================================
 # Image Discovery Functions
 # ============================================================================
 
-def find_image_files(directory: Path) -> List[Path]:
-    """Return a sorted list of image files contained in ``directory``.
+def find_image_files(directory):
+    """
+    Return a sorted list of image files contained in directory.
     
-    The search is recursive and limited to ``IMAGE_PATTERNS``. Returns
+    The search is recursive and limited to IMAGE_PATTERNS. Returns
     fully resolved paths to avoid duplicates.
     """
     # Return empty list if directory doesn't exist
@@ -121,38 +112,40 @@ def find_image_files(directory: Path) -> List[Path]:
 
     # Use resolve() to convert to absolute paths and filter out non-files
     # This helps avoid duplicate entries when paths reference the same file
-    unique_files = {path.resolve() for path in files if path.is_file()}
-    return sorted(unique_files)
+    unique_files = set()
+    for path in files:
+        if path.is_file():
+            unique_files.add(path.resolve())
+    
+    return sorted(list(unique_files))
 
-
-def gather_class_download_files(class_name: str) -> List[Path]:
-    """Collect all image files for ``class_name`` from the downloads directory."""
+def gather_class_download_files(class_name):
+    """Collect all image files for class_name from the downloads directory."""
     # Get the list of possible directory names for this class
     aliases = CLASS_DIRECTORY_ALIASES.get(class_name)
     if aliases is None:
         raise KeyError(f"Unknown class '{class_name}'. Update CLASS_DIRECTORY_ALIASES.")
 
-    files: List[Path] = []
+    files = []
     # Check each alias (possible directory name) for this class
     for alias in aliases:
         base_dir = DOWNLOADS_DIR / alias
         # Try both direct folder and images subfolder (openimages may organize differently)
-        candidates = (base_dir, base_dir / "images")
+        candidates = [base_dir, base_dir / "images"]
         for candidate in candidates:
             files.extend(find_image_files(candidate))
 
     # Remove duplicates while maintaining sorted order
-    unique_files = sorted({path for path in files})
+    unique_files = sorted(set(path for path in files))
     return unique_files
 
-
-def gather_class_augmented_files(class_name: str) -> List[Path]:
-    """Return augmented images for ``class_name`` from the augmented directory."""
+def gather_class_augmented_files(class_name):
+    """Return augmented images for class_name from the augmented directory."""
     return find_image_files(AUGMENTED_DIR / class_name)
 
-
-def gather_class_files(class_name: str, sources: List[str] = None) -> List[Path]:
-    """Gather all image files for a class from specified sources.
+def gather_class_files(class_name, sources=None):
+    """
+    Gather all image files for a class from specified sources.
     
     Args:
         class_name: The class identifier (e.g., 'stapler')
@@ -167,7 +160,7 @@ def gather_class_files(class_name: str, sources: List[str] = None) -> List[Path]
     if sources is None:
         sources = ["downloads"]  # Default to downloads only for proper split-then-augment workflow
 
-    files: List[Path] = []
+    files = []
     
     # Gather files from downloads directory
     if "downloads" in sources:
@@ -186,13 +179,13 @@ def gather_class_files(class_name: str, sources: List[str] = None) -> List[Path]
     
     return sorted(unique_files.values())
 
-
 # ============================================================================
 # Analysis and Reporting
 # ============================================================================
 
-def analyze_dataset(sources: List[str] = None) -> Dict[str, Dict[str, int]]:
-    """Analyze the current dataset distribution across sources.
+def analyze_dataset(sources=None):
+    """
+    Analyze the current dataset distribution across sources.
     
     Args:
         sources: List of sources to analyze ('downloads', 'augmented').
@@ -205,17 +198,13 @@ def analyze_dataset(sources: List[str] = None) -> Dict[str, Dict[str, int]]:
     if sources is None:
         sources = ["downloads"]  # Default to downloads only
 
-    distribution: Dict[str, Dict[str, int]] = {}
+    distribution = {}
     
     # Count files for each class
     for class_name in CLASS_DIRECTORY_ALIASES.keys():
         # Get individual counts from each source
-        download_files = (
-            gather_class_download_files(class_name) if "downloads" in sources else []
-        )
-        augmented_files = (
-            gather_class_augmented_files(class_name) if "augmented" in sources else []
-        )
+        download_files = gather_class_download_files(class_name) if "downloads" in sources else []
+        augmented_files = gather_class_augmented_files(class_name) if "augmented" in sources else []
         
         # Count unique files (accounting for potential duplicates across sources)
         all_files = gather_class_files(class_name, sources)
@@ -229,12 +218,11 @@ def analyze_dataset(sources: List[str] = None) -> Dict[str, Dict[str, int]]:
 
     return distribution
 
-
-def print_analysis_report(distribution: Dict[str, Dict[str, int]]) -> None:
+def print_analysis_report(distribution):
     """Pretty-print the dataset analysis."""
     # Print header
     print("\n" + "=" * 100)
-    print("DATASET ANALYSIS REPORT".center(100))
+    print("DATASET ANALYSIS REPORT".center(10))
     print("=" * 100)
     
     # Print column headers
@@ -271,19 +259,19 @@ def print_analysis_report(distribution: Dict[str, Dict[str, int]]) -> None:
     )
     print("=" * 100 + "\n")
 
-
 # ============================================================================
 # Dataset Splitting
 # ============================================================================
 
 def create_train_val_test_split(
-    files: List[Path],
-    train_ratio: float = 0.7,
-    val_ratio: float = 0.15,
-    test_ratio: float = 0.15,
-    random_seed: int = 42,
-) -> Tuple[List[Path], List[Path], List[Path]]:
-    """Split files into train, validation, and test sets.
+    files,
+    train_ratio=0.7,
+    val_ratio=0.15,
+    test_ratio=0.15,
+    random_seed=42,
+):
+    """
+    Split files into train, validation, and test sets.
     
     Args:
         files: List of file paths to split.
@@ -306,7 +294,9 @@ def create_train_val_test_split(
     # Shuffle files deterministically using seed for reproducibility
     rng = np.random.RandomState(random_seed)
     indices = rng.permutation(len(files))
-    shuffled_files = [files[i] for i in indices]
+    shuffled_files = []
+    for i in indices:
+        shuffled_files.append(files[i])
     
     # Calculate split indices (using int to ensure whole numbers)
     # Remaining files (if any) go to test due to rounding
@@ -320,21 +310,21 @@ def create_train_val_test_split(
     
     return train_files, val_files, test_files
 
-
 # ============================================================================
 # Dataset Organization
 # ============================================================================
 
 def organize_dataset(
-    output_root: Path = None,
-    train_ratio: float = 0.7,
-    val_ratio: float = 0.15,
-    test_ratio: float = 0.15,
-    sources: List[str] = None,
-    use_copy: bool = False,
-    random_seed: int = 42,
-) -> Dict[str, Dict[str, int]]:
-    """Organize images into train/val/test splits.
+    output_root=None,
+    train_ratio=0.7,
+    val_ratio=0.15,
+    test_ratio=0.15,
+    sources=None,
+    use_copy=False,
+    random_seed=42,
+):
+    """
+    Organize images into train/val/test splits.
     
     Args:
         output_root: Root directory for organized dataset.
@@ -375,7 +365,7 @@ def organize_dataset(
             (output_root / split / class_name).mkdir(parents=True, exist_ok=True)
     
     # Track counts for each split and class
-    counts: Dict[str, Dict[str, int]] = {split: {} for split in splits}
+    counts = {split: {} for split in splits}
     
     # Process each class
     for class_name in sorted(CLASS_DIRECTORY_ALIASES.keys()):
@@ -412,7 +402,7 @@ def organize_dataset(
             output_dir = output_root / split_name / class_name
             counts[split_name][class_name] = 0
             
-            for src_file in tqdm(files, desc=f"  {split_name}/{class_name}", leave=False):
+            for src_file in tqdm(files, desc=f" {split_name}/{class_name}", leave=False):
                 dst_file = output_dir / src_file.name
                 
                 # Skip if file already exists (allows re-running script safely)
@@ -440,11 +430,10 @@ def organize_dataset(
     
     return counts
 
-
 def print_organization_report(
-    counts: Dict[str, Dict[str, int]],
-    ratios: Tuple[float, float, float],
-) -> None:
+    counts,
+    ratios,
+):
     """Pretty-print the organization results."""
     # Print header
     print("\n" + "=" * 110)
@@ -509,13 +498,12 @@ def print_organization_report(
     
     print("=" * 110 + "\n")
 
-
 def save_organization_metadata(
-    counts: Dict[str, Dict[str, int]],
-    output_root: Path,
-    ratios: Tuple[float, float, float],
-    sources: List[str],
-) -> None:
+    counts,
+    output_root,
+    ratios,
+    sources,
+):
     """Save organization metadata to JSON."""
     # Build metadata dictionary with all organization details
     metadata = {
@@ -545,12 +533,11 @@ def save_organization_metadata(
     except Exception as e:
         logger.error(f"Failed to save metadata: {e}")
 
-
 # ============================================================================
 # Command-Line Interface
 # ============================================================================
 
-def parse_args() -> argparse.Namespace:
+def parse_args():
     """Parse command-line arguments."""
     parser = argparse.ArgumentParser(
         description="Organize dataset into train/val/test splits for model training."
@@ -619,8 +606,7 @@ def parse_args() -> argparse.Namespace:
     
     return parser.parse_args()
 
-
-def main() -> None:
+def main():
     """Main entry point."""
     # Parse command-line arguments
     args = parse_args()
@@ -674,7 +660,6 @@ def main() -> None:
         )
         
         logger.info(f"Dataset organization complete! Output: {output_root}")
-
 
 if __name__ == "__main__":
     main()
